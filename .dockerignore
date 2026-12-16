@@ -22,3 +22,5 @@ backend/media
 .ai
 .claude
 .serena
+# Production secrets on the server (ARC-73).
+deploy/.env
