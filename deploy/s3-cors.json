@@ -1,14 +1,14 @@
 {
   "CORSRules": [
     {
-      "AllowedOrigins": ["https://archivum-test.onrender.com"],
+      "AllowedOrigins": ["https://archivum-test.onrender.com", "https://193-0-75-51.sslip.io"],
       "AllowedMethods": ["GET", "HEAD"],
       "AllowedHeaders": ["Range"],
       "ExposeHeaders": ["Accept-Ranges", "Content-Range", "Content-Length", "Content-Encoding", "ETag"],
       "MaxAgeSeconds": 3600
     },
     {
-      "AllowedOrigins": ["https://archivum-test.onrender.com"],
+      "AllowedOrigins": ["https://archivum-test.onrender.com", "https://193-0-75-51.sslip.io"],
       "AllowedMethods": ["POST"],
       "AllowedHeaders": ["*"],
       "MaxAgeSeconds": 3600

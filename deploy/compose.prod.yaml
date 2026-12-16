@@ -1,0 +1,74 @@
+# Production (ARC-73): one server, three containers. Caddy terminates HTTPS with a certificate it
+# obtains and renews itself, the app is the image of deploy/Dockerfile, the database is PostgreSQL
+# 19 for the `polish` search configuration (architecture section 6). Media stay in S3.
+#
+# Every value comes from deploy/.env on the server (ignored by git; template: .env.prod.example).
+# Compose reads it for the ${...} below, and the app gets all of it through env_file.
+# Run through deploy/deploy.sh, not by hand.
+
+name: archivum
+
+services:
+  db:
+    image: postgres:19
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: archivum
+      POSTGRES_USER: archivum
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+    # From PostgreSQL 18 the image keeps its data in a versioned directory under this path.
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U archivum -d archivum"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      # Vite bakes these into the bundle.
+      args:
+        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+        VITE_SENTRY_ENVIRONMENT: ${VITE_SENTRY_ENVIRONMENT:-production}
+    image: archivum-app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # deploy.sh exports the deployed commit.
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

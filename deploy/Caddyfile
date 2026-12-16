@@ -1,0 +1,6 @@
+# Production reverse proxy (ARC-73). Caddy obtains and renews the HTTPS certificate for $DOMAIN,
+# redirects HTTP to HTTPS and sends X-Forwarded-Proto, which Django trusts (SECURE_PROXY_SSL_HEADER).
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:8000
+}
