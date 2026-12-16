@@ -4,6 +4,8 @@
 # to the media bucket under backups/production/, with the app's own S3 credentials.
 # Restore: pg_restore --clean --if-exists -U archivum -d archivum < <dump>
 set -euo pipefail
+# Dumps hold password hashes: only the owner reads them.
+umask 077
 
 cd "$(dirname "$0")"
 dir=/srv/archivum/backups
