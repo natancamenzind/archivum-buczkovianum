@@ -62,11 +62,11 @@ Production (ARC-73, ARC-74) runs on one Debian VPS of our own, `193.0.75.51`, at
 | Piece | Where | Role |
 |-------|-------|------|
 | Domain | OVHcloud | `archivum-buczkovianum.pl` is registered there. Its DNS servers are Cloudflare's. |
-| DNS and CDN | Cloudflare, Free plan | `A @ → 193.0.75.51` and `CNAME www → archivum-buczkovianum.pl`, both Proxied. SSL/TLS encryption mode Full (strict). Cloudflare caches static files; HTML, the API and the admin pass through. |
-| HTTPS to the origin | Caddy | Presents a Cloudflare Origin CA certificate from `deploy/certs/` (apex and `*.archivum-buczkovianum.pl`). Redirects `www` to the apex. Browsers do not trust this certificate, so the site works only through Cloudflare's proxy. |
-| Media | S3 bucket `archivum-buczkovianum-prod`, eu-north-1 | Private, versioned. Every media URL is presigned and goes straight to S3, not through Cloudflare, at the regional endpoint `s3.eu-north-1.amazonaws.com` (`AWS_S3_ENDPOINT_URL`). CORS: `deploy/s3-cors.prod.json`. |
+| DNS and CDN | Cloudflare, Free plan | `A @` and `A www`, both `193.0.75.51` and Proxied. SSL/TLS encryption mode Full (strict). Cloudflare caches static files; HTML, the API and the admin pass through. |
+| HTTPS to the origin | Caddy | Presents a Cloudflare Origin CA certificate from `deploy/certs/` (apex and `*.archivum-buczkovianum.pl`). Redirects `www` to the apex. Browsers do not trust this certificate, so the site works only through Cloudflare's proxy. Caddy also drops every connection from outside Cloudflare's IP ranges (ARC-76): Docker opens ports 80 and 443 past `ufw`, so the firewall cannot. |
+| Media | S3 bucket `archivum-buczkovianum-prod`, eu-north-1 | Private, without versioning: a deleted or replaced file is gone. Every media URL is presigned and goes straight to S3, not through Cloudflare, at the regional endpoint `s3.eu-north-1.amazonaws.com` (`AWS_S3_ENDPOINT_URL`). CORS: `deploy/s3-cors.prod.json`. |
 | S3 credentials | IAM user `archivum-prod-app` | An inline policy allows `s3:ListBucket` on the bucket and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` on its objects, nothing else. |
-| Backups | `deploy/backup.sh`, daily at 03:00 by `/etc/cron.d/archivum-backup` as `kamil` | Dumps the database to `/srv/archivum/backups` (14 days, log in `backup.log`) and to `backups/production/` in the bucket. Run it by hand as `kamil`, not with `sudo`, so the dumps keep one owner. |
+| Backups | `deploy/backup.sh`, daily at 03:00 by `/etc/cron.d/archivum-backup` as `kamil` | Dumps the database to `/srv/archivum/backups` (14 days, log in `backup.log`) and to `backups/production/` in the bucket. Each run checks in to the Sentry Crons monitor `production-backup`: `ok` or `error`, and Sentry reports a missed run. Run it by hand as `kamil`, not with `sudo`, so the dumps keep one owner. |
 
 ## Origin certificate
 
@@ -88,11 +88,30 @@ The certificate is valid for 15 years and Cloudflare sends no reminder before it
 
 ## Routine deploy
 
-After a merge to `main`, on the server: `/srv/archivum/app/deploy/deploy.sh`. It builds the new image while the old version serves, runs migrations, then swaps containers. If the build or a migration fails, the old version keeps serving. The same caution about migrations applies as on Render.
+After a merge to `main`, on the server, as `kamil` and not with `sudo` (root-owned files in the checkout break the next `git fetch`): `/srv/archivum/app/deploy/deploy.sh`. It builds the new image while the old version serves, runs migrations, then swaps containers. If the build or a migration fails, the old version keeps serving. The same caution about migrations applies as on Render.
+
+**Base images.** `deploy.sh` builds the app image but does not pull `postgres:19` and `caddy:2`, so they get no updates on their own. Once a month: `docker compose -f compose.prod.yaml pull db caddy && docker compose -f compose.prod.yaml up -d --wait`.
+
+**Cloudflare's IP ranges** are listed in `deploy/Caddyfile`. If Cloudflare adds a range (https://www.cloudflare.com/ips/), update the list; until then some visitors get a dropped connection.
+
+## Restoring a backup
+
+Tested on 2026-12-17 (ARC-76) with a scratch database. To check a dump without touching production, in `deploy/`:
+
+```bash
+c="docker compose -f compose.prod.yaml"
+$c exec -T db createdb -U archivum archivum_restore_test
+$c exec -T db pg_restore -U archivum -d archivum_restore_test --no-owner --exit-on-error < /srv/archivum/backups/<dump>
+$c exec -T db psql -U archivum -d archivum_restore_test -c "select count(*) from archive_work"
+$c exec -T db dropdb -U archivum archivum_restore_test
+```
+
+To restore production itself, stop the app first (`$c stop app`), then `$c exec -T db pg_restore -U archivum -d archivum --clean --if-exists --no-owner --exit-on-error < <dump>` and `$c up -d --wait app`. A dump from S3 comes down with `aws s3 cp s3://archivum-buczkovianum-prod/backups/production/<dump> .`. Media are not in the dump: they stay in the bucket.
 
 ## Checks after a change to the setup
 
 - `https://archivum-buczkovianum.pl/healthz` answers 200, and `https://www.archivum-buczkovianum.pl/` redirects to the apex.
-- `curl -sI https://archivum-buczkovianum.pl/` shows `server: cloudflare` and no `X-Robots-Tag`.
+- `curl -sI https://archivum-buczkovianum.pl/` shows `server: cloudflare`, and `X-Robots-Tag: noindex, nofollow` exactly when `ROBOTS_NOINDEX=true`.
+- A request straight to the server (`curl -k --resolve archivum-buczkovianum.pl:443:193.0.75.51 https://archivum-buczkovianum.pl/healthz`) gets no answer.
 - In `/admin/`, uploading a scan works, and the scan renders on its page.
-- `deploy/backup.sh` ends with `Backed up …`, and the dump is in `backups/production/` in the bucket.
+- `deploy/backup.sh` ends with `Backed up …`, the dump is in `backups/production/` in the bucket, and the `production-backup` monitor in Sentry shows an `ok` check-in.

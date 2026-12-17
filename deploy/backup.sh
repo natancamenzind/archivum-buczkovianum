@@ -12,6 +12,33 @@ dir=/srv/archivum/backups
 name="archivum-$(date -u +%Y%m%dT%H%M%SZ).dump"
 compose=(docker compose -f compose.prod.yaml)
 
+# Report the run to Sentry Crons as the monitor production-backup (ARC-76): "ok" after a backup,
+# "error" when a step fails. The first check-in creates the monitor with the cron schedule of
+# /etc/cron.d/archivum-backup, so Sentry also reports a run that never checks in. Nothing is
+# sent without SENTRY_DSN.
+checkin() {
+	"${compose[@]}" run --rm --no-deps -T app python -c '
+import os, sys, sentry_sdk
+from sentry_sdk.crons import capture_checkin
+if os.environ.get("SENTRY_DSN"):
+    sentry_sdk.init(
+        dsn=os.environ["SENTRY_DSN"], environment=os.environ.get("SENTRY_ENVIRONMENT", "production")
+    )
+    capture_checkin(
+        monitor_slug="production-backup",
+        status=sys.argv[1],
+        monitor_config={
+            "schedule": {"type": "crontab", "value": "0 3 * * *"},
+            "timezone": "Europe/Warsaw",
+            "checkin_margin": 30,
+            "max_runtime": 30,
+        },
+    )
+    sentry_sdk.flush()
+' "$1"
+}
+trap 'checkin error || true' ERR
+
 mkdir -p "$dir"
 "${compose[@]}" exec -T db pg_dump -U archivum -d archivum --format=custom >"$dir/$name"
 
@@ -30,4 +57,5 @@ s3.upload_fileobj(
 ' "$name" <"$dir/$name"
 
 find "$dir" -name 'archivum-*.dump' -mtime +14 -delete
+checkin ok
 echo "Backed up $name"
