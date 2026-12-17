@@ -62,8 +62,11 @@ services:
       - "443:443/udp"
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in deploy/.env}
+    # The config directory, not the Caddyfile alone: git replaces a changed file with a new one,
+    # and a single-file mount keeps showing the old one (ARC-77). deploy.sh reloads Caddy.
+    command: ["caddy", "run", "--config", "/etc/caddy/conf/Caddyfile", "--adapter", "caddyfile"]
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy:/etc/caddy/conf:ro
       # The Cloudflare Origin CA certificate and key (ARC-74), kept on the server only.
       - ./certs:/etc/caddy/certs:ro
       - caddy_data:/data

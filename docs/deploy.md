@@ -88,11 +88,11 @@ The certificate is valid for 15 years and Cloudflare sends no reminder before it
 
 ## Routine deploy
 
-After a merge to `main`, on the server, as `kamil` and not with `sudo` (root-owned files in the checkout break the next `git fetch`): `/srv/archivum/app/deploy/deploy.sh`. It builds the new image while the old version serves, runs migrations, then swaps containers. If the build or a migration fails, the old version keeps serving. The same caution about migrations applies as on Render.
+After a merge to `main`, on the server, as `kamil` and not with `sudo` (root-owned files in the checkout break the next `git fetch`): `/srv/archivum/app/deploy/deploy.sh`. It builds the new image while the old version serves, runs migrations, swaps containers, then reloads Caddy's configuration from `deploy/caddy/Caddyfile` without dropping connections. If the build or a migration fails, the old version keeps serving. The same caution about migrations applies as on Render.
 
 **Base images.** `deploy.sh` builds the app image but does not pull `postgres:19` and `caddy:2`, so they get no updates on their own. Once a month: `docker compose -f compose.prod.yaml pull db caddy && docker compose -f compose.prod.yaml up -d --wait`.
 
-**Cloudflare's IP ranges** are listed in `deploy/Caddyfile`. If Cloudflare adds a range (https://www.cloudflare.com/ips/), update the list; until then some visitors get a dropped connection.
+**Cloudflare's IP ranges** are listed in `deploy/caddy/Caddyfile`. If Cloudflare adds a range (https://www.cloudflare.com/ips/), update the list; until then some visitors get a dropped connection.
 
 ## Restoring a backup
 
