@@ -21,6 +21,9 @@ compose=(docker compose -f compose.prod.yaml)
 "${compose[@]}" up -d --wait db
 "${compose[@]}" run --rm app python manage.py migrate --noinput
 "${compose[@]}" up -d --wait --remove-orphans
+# Caddy keeps running across deploys, so a changed Caddyfile needs a reload; it does not drop
+# connections, and a broken config leaves the old one serving (ARC-77).
+"${compose[@]}" exec -T caddy caddy reload --config /etc/caddy/conf/Caddyfile --adapter caddyfile
 docker image prune -f >/dev/null
 
 echo "Deployed ${SENTRY_RELEASE}"
