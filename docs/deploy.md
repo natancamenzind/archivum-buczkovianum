@@ -70,7 +70,7 @@ Production (ARC-73, ARC-74) runs on one Debian VPS of our own, `193.0.75.51`, at
 
 ## Origin certificate
 
-The certificate is valid for 15 years and Cloudflare sends no reminder before it expires. **It expires on: (fill in the date Cloudflare shows when the certificate is created).** To create or replace it:
+The certificate is valid for 15 years and Cloudflare sends no reminder before it expires. **It expires on 2041-12-13** (created 2026-12-17). To create or replace it:
 
 1. In Cloudflare, SSL/TLS → Origin Server → Origin Certificates → Create Certificate. Keep "Generate private key and CSR with Cloudflare" and the default hostnames (the apex and the first-level wildcard), choose 15 years, Create.
 2. Key Format PEM. Save the Origin Certificate as `deploy/certs/origin.pem` and the Private Key as `deploy/certs/origin.key` on the server; Cloudflare shows the key only once. Then `chmod 600 deploy/certs/origin.key`.
