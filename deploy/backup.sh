@@ -15,13 +15,19 @@ compose=(docker compose -f compose.prod.yaml)
 mkdir -p "$dir"
 "${compose[@]}" exec -T db pg_dump -U archivum -d archivum --format=custom >"$dir/$name"
 
-"${compose[@]}" run --rm --no-deps -T -v "$dir:/backups:ro" app python -c '
+# The dump goes in on stdin: the app container runs as another user, which may not read the
+# owner-only file from a mounted directory (ARC-75).
+"${compose[@]}" run --rm --no-deps -T app python -c '
 import os, sys, boto3
-name = sys.argv[1]
-boto3.client("s3").upload_file(
-    f"/backups/{name}", os.environ["AWS_STORAGE_BUCKET_NAME"], f"backups/production/{name}"
+s3 = boto3.client(
+    "s3",
+    region_name=os.environ.get("AWS_S3_REGION_NAME") or None,
+    endpoint_url=os.environ.get("AWS_S3_ENDPOINT_URL") or None,
 )
-' "$name"
+s3.upload_fileobj(
+    sys.stdin.buffer, os.environ["AWS_STORAGE_BUCKET_NAME"], f"backups/production/{sys.argv[1]}"
+)
+' "$name" <"$dir/$name"
 
 find "$dir" -name 'archivum-*.dump' -mtime +14 -delete
 echo "Backed up $name"
