@@ -1,6 +1,20 @@
-# Production reverse proxy (ARC-73). Caddy obtains and renews the HTTPS certificate for $DOMAIN,
-# redirects HTTP to HTTPS and sends X-Forwarded-Proto, which Django trusts (SECURE_PROXY_SSL_HEADER).
+# Production reverse proxy (ARC-73, ARC-74). Cloudflare proxies $DOMAIN and www.$DOMAIN and connects
+# here over HTTPS in "Full (strict)" mode, so Caddy presents a Cloudflare Origin CA certificate
+# (covers the apex and *.$DOMAIN) instead of obtaining one from Let's Encrypt. The certificate
+# and its key live in deploy/certs/ on the server, never in git (docs/deploy.md, Production).
+# Caddy redirects HTTP to HTTPS and sends X-Forwarded-Proto, which Django trusts
+# (SECURE_PROXY_SSL_HEADER).
+(origin_tls) {
+	tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin.key
+}
+
 {$DOMAIN} {
+	import origin_tls
 	encode zstd gzip
 	reverse_proxy app:8000
+}
+
+www.{$DOMAIN} {
+	import origin_tls
+	redir https://{$DOMAIN}{uri} permanent
 }
