@@ -64,9 +64,9 @@ Production (ARC-73, ARC-74) runs on one Debian VPS of our own, `193.0.75.51`, at
 | Domain | OVHcloud | `archivum-buczkovianum.pl` is registered there. Its DNS servers are Cloudflare's. |
 | DNS and CDN | Cloudflare, Free plan | `A @ → 193.0.75.51` and `CNAME www → archivum-buczkovianum.pl`, both Proxied. SSL/TLS encryption mode Full (strict). Cloudflare caches static files; HTML, the API and the admin pass through. |
 | HTTPS to the origin | Caddy | Presents a Cloudflare Origin CA certificate from `deploy/certs/` (apex and `*.archivum-buczkovianum.pl`). Redirects `www` to the apex. Browsers do not trust this certificate, so the site works only through Cloudflare's proxy. |
-| Media | S3 bucket `archivum-buczkovianum-prod`, eu-north-1 | Private, versioned. Every media URL is presigned and goes straight to S3, not through Cloudflare. CORS: `deploy/s3-cors.prod.json`. |
+| Media | S3 bucket `archivum-buczkovianum-prod`, eu-north-1 | Private, versioned. Every media URL is presigned and goes straight to S3, not through Cloudflare, at the regional endpoint `s3.eu-north-1.amazonaws.com` (`AWS_S3_ENDPOINT_URL`). CORS: `deploy/s3-cors.prod.json`. |
 | S3 credentials | IAM user `archivum-prod-app` | An inline policy allows `s3:ListBucket` on the bucket and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` on its objects, nothing else. |
-| Backups | `deploy/backup.sh`, daily by cron | Dumps the database to `/srv/archivum/backups` (14 days) and to `backups/production/` in the bucket. |
+| Backups | `deploy/backup.sh`, daily at 03:00 by `/etc/cron.d/archivum-backup` as `kamil` | Dumps the database to `/srv/archivum/backups` (14 days, log in `backup.log`) and to `backups/production/` in the bucket. Run it by hand as `kamil`, not with `sudo`, so the dumps keep one owner. |
 
 ## Origin certificate
 
