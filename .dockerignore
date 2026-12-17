@@ -17,6 +17,7 @@ backend/media
 
 # Secrets never enter the image.
 **/.env
+deploy/certs
 
 # Local tooling.
 .ai

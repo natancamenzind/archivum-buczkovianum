@@ -54,3 +54,45 @@ Watch out for migrations that the running version cannot live with (dropping or 
 4. **Restore** the dump into `archivum-test-db-19`, opened the same way, with a PostgreSQL 19 client: `pg_restore --clean --if-exists --no-owner --exit-on-error --dbname "<External Database URL>" <dump>`. Remove your IP from both access control lists and resume `archivum-test`. Then rebuild the search index, since stored vectors keep the configuration they were built with: open the service's Shell and run `python manage.py rebuild_search_index`.
 5. **Check** the site, including that "potoku" finds "potok".
 6. **Clean up.** After a few days without problems, remove `archivum-test-db-v2` from `render.yaml` and delete it in the dashboard.
+
+# Production runbook
+
+Production (ARC-73, ARC-74) runs on one Debian VPS of our own, `193.0.75.51`, at `https://archivum-buczkovianum.pl`. `deploy/compose.prod.yaml` runs three containers: Caddy for HTTPS, the app image of `deploy/Dockerfile` and PostgreSQL 19, so search uses `polish`. The repo is checked out in `/srv/archivum/app`; every variable is in `deploy/.env` on the server, with `deploy/.env.prod.example` as its template.
+
+| Piece | Where | Role |
+|-------|-------|------|
+| Domain | OVHcloud | `archivum-buczkovianum.pl` is registered there. Its DNS servers are Cloudflare's. |
+| DNS and CDN | Cloudflare, Free plan | `A @ → 193.0.75.51` and `CNAME www → archivum-buczkovianum.pl`, both Proxied. SSL/TLS encryption mode Full (strict). Cloudflare caches static files; HTML, the API and the admin pass through. |
+| HTTPS to the origin | Caddy | Presents a Cloudflare Origin CA certificate from `deploy/certs/` (apex and `*.archivum-buczkovianum.pl`). Redirects `www` to the apex. Browsers do not trust this certificate, so the site works only through Cloudflare's proxy. |
+| Media | S3 bucket `archivum-buczkovianum-prod`, eu-north-1 | Private, versioned. Every media URL is presigned and goes straight to S3, not through Cloudflare. CORS: `deploy/s3-cors.prod.json`. |
+| S3 credentials | IAM user `archivum-prod-app` | An inline policy allows `s3:ListBucket` on the bucket and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` on its objects, nothing else. |
+| Backups | `deploy/backup.sh`, daily by cron | Dumps the database to `/srv/archivum/backups` (14 days) and to `backups/production/` in the bucket. |
+
+## Origin certificate
+
+The certificate is valid for 15 years and Cloudflare sends no reminder before it expires. **It expires on: (fill in the date Cloudflare shows when the certificate is created).** To create or replace it:
+
+1. In Cloudflare, SSL/TLS → Origin Server → Origin Certificates → Create Certificate. Keep "Generate private key and CSR with Cloudflare" and the default hostnames (the apex and the first-level wildcard), choose 15 years, Create.
+2. Key Format PEM. Save the Origin Certificate as `deploy/certs/origin.pem` and the Private Key as `deploy/certs/origin.key` on the server; Cloudflare shows the key only once. Then `chmod 600 deploy/certs/origin.key`.
+3. `docker compose -f compose.prod.yaml restart caddy`.
+
+## Configuration changes
+
+- **CORS** of the bucket, after every change to `deploy/s3-cors.prod.json`, with a key that may change the bucket's configuration (not the app's key):
+
+  ```bash
+  aws s3api put-bucket-cors --bucket archivum-buczkovianum-prod --cors-configuration file://deploy/s3-cors.prod.json
+  ```
+
+- **Variables:** edit `deploy/.env` on the server, then run `deploy/deploy.sh`.
+
+## Routine deploy
+
+After a merge to `main`, on the server: `/srv/archivum/app/deploy/deploy.sh`. It builds the new image while the old version serves, runs migrations, then swaps containers. If the build or a migration fails, the old version keeps serving. The same caution about migrations applies as on Render.
+
+## Checks after a change to the setup
+
+- `https://archivum-buczkovianum.pl/healthz` answers 200, and `https://www.archivum-buczkovianum.pl/` redirects to the apex.
+- `curl -sI https://archivum-buczkovianum.pl/` shows `server: cloudflare` and no `X-Robots-Tag`.
+- In `/admin/`, uploading a scan works, and the scan renders on its page.
+- `deploy/backup.sh` ends with `Backed up …`, and the dump is in `backups/production/` in the bucket.
